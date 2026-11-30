@@ -470,85 +470,200 @@ def route_image(route,risks,data):
     feed_footer(d,data["updated"])
     return save(im,folder/f"route-{route['id']}-{data['date']}.jpg")
 
-def monitor_routes(data,state):
-    cfg=json.loads((ROOT/"instagram_routes.json").read_text(encoding="utf-8"))
-    routes=cfg.get("routes",[])
-    if not routes:
-        LOG.info("İzlenecek güzergâh tanımlanmamış; rota yayını beklemede.")
+# İlk aşama: Türkiye ana karayolu koridorları. Şehir merkezleri arasındaki
+# bağlantılar OSRM/OSM gerçek yol geometrisiyle alınır; düz çizgi üretilmez.
+MAIN_ROAD_CORRIDORS = [
+    {"id":"marmara-ankara","name":"Marmara–Ankara ana koridoru","cities":["İstanbul","Kocaeli","Sakarya","Düzce","Bolu","Ankara"]},
+    {"id":"istanbul-izmir","name":"İstanbul–İzmir otoyol koridoru","cities":["İstanbul","Kocaeli","Yalova","Bursa","Balıkesir","Manisa","İzmir"]},
+    {"id":"istanbul-samsun","name":"İstanbul–Samsun Karadeniz koridoru","cities":["İstanbul","Sakarya","Düzce","Bolu","Çankırı","Kastamonu","Sinop","Samsun"]},
+    {"id":"ankara-mersin","name":"Ankara–Adana–Mersin güney koridoru","cities":["Ankara","Aksaray","Pozantı","Adana","Mersin"]},
+    {"id":"ankara-antalya","name":"Ankara–Konya–Antalya koridoru","cities":["Ankara","Konya","Seydişehir","Akseki","Antalya"]},
+    {"id":"ege-akdeniz","name":"İzmir–Aydın–Denizli–Antalya koridoru","cities":["İzmir","Aydın","Denizli","Acıpayam","Antalya"]},
+    {"id":"ankara-erzurum","name":"Ankara–Sivas–Erzurum doğu koridoru","cities":["Ankara","Kırıkkale","Yozgat","Sivas","Erzincan","Erzurum"]},
+    {"id":"guneydogu","name":"Adana–Gaziantep–Şanlıurfa–Diyarbakır koridoru","cities":["Adana","Osmaniye","Gaziantep","Şanlıurfa","Diyarbakır"]},
+]
+ROUTE_MODELS = {"ECMWF IFS":"ecmwf_ifs025","GFS":"ncep_gfs_seamless"}
+ROUTE_DAILY_FIELDS = ["temperature_2m_min","precipitation_sum","snowfall_sum","wind_gusts_10m_max"]
+
+def _route_geometry(corridor):
+    coords=[]
+    for city in corridor["cities"]:
+        if city not in PROVINCES:
+            # Ara yerleşim adları yalnızca bilinen il koordinatlarıyla
+            # eşleştirilemediğinde atlanır; en az iki gerçek waypoint şarttır.
+            continue
+        lat,lon=PROVINCES[city]
+        coords.append((lat,lon))
+    if len(coords)<2:
+        raise GateError(f"{corridor['name']}: yeterli yol noktası yok.")
+    path=";".join(f"{lon:.5f},{lat:.5f}" for lat,lon in coords)
+    response=requests.get(
+        f"https://router.project-osrm.org/route/v1/driving/{path}",
+        params={"overview":"full","geometries":"geojson","steps":"false"},
+        headers={"User-Agent":"MeteoScope-TR national road weather monitor"},
+        timeout=35,
+    )
+    response.raise_for_status()
+    payload=response.json()
+    if payload.get("code")!="Ok" or not payload.get("routes"):
+        raise GateError(f"{corridor['name']}: gerçek karayolu geometrisi alınamadı.")
+    points=payload["routes"][0].get("geometry",{}).get("coordinates",[])
+    if len(points)<2:
+        raise GateError(f"{corridor['name']}: yol geometrisi eksik.")
+    return [(float(p[1]),float(p[0])) for p in points]
+
+def _sample_road(points,count=5):
+    # Yol çizgisi üzerinde yaklaşık eşit aralıklı örnekler.
+    lengths=[]
+    for i in range(len(points)-1):
+        lat1,lon1=points[i];lat2,lon2=points[i+1]
+        mean_lat=math.radians((lat1+lat2)/2)
+        lengths.append(math.hypot(lat2-lat1,(lon2-lon1)*math.cos(mean_lat)))
+    total=sum(lengths)
+    if total<=0:raise GateError("Karayolu örnekleme geometrisi geçersiz.")
+    sampled=[]
+    for j in range(count):
+        target=total*j/(count-1);walk=0.0;chosen=points[-1]
+        for i,seg in enumerate(lengths):
+            if walk+seg>=target or i==len(lengths)-1:
+                ratio=0.0 if seg<=0 else max(0.0,min(1.0,(target-walk)/seg))
+                a,b=points[i],points[i+1]
+                chosen=(a[0]+(b[0]-a[0])*ratio,a[1]+(b[1]-a[1])*ratio)
+                break
+            walk+=seg
+        sampled.append(chosen)
+    return sampled
+
+def _route_model_batch(points,model):
+    payloads=[]
+    for offset in range(0,len(points),8):
+        batch=points[offset:offset+8]
+        params={
+            "latitude":",".join(f"{p[0]:.4f}" for p in batch),
+            "longitude":",".join(f"{p[1]:.4f}" for p in batch),
+            "daily":",".join(ROUTE_DAILY_FIELDS),
+            "forecast_days":3,"timezone":"Europe/Istanbul",
+            "wind_speed_unit":"kmh","precipitation_unit":"mm","models":model,
+        }
+        result=get_json(API,params)
+        if isinstance(result,dict):result=[result]
+        if not isinstance(result,list) or len(result)!=len(batch):
+            raise GateError(f"{model}: karayolu tahmin noktaları eksik döndü.")
+        payloads.extend(result)
+    return payloads
+
+def _route_point_events(model_payloads,dates):
+    results={}
+    for index,item in enumerate(model_payloads):
+        daily=item.get("daily") or {}
+        times=daily.get("time") or []
+        for day in dates:
+            if day not in times:continue
+            i=times.index(day)
+            def value(field):
+                values=daily.get(field) or []
+                return values[i] if i<len(values) else None
+            temp=value("temperature_2m_min")
+            rain=value("precipitation_sum")
+            snow=value("snowfall_sum")
+            gust=value("wind_gusts_10m_max")
+            events=[]
+            if temp is not None and temp<=0 and ((rain is not None and rain>=1) or (snow is not None and snow>0)):
+                events.append(("Don/buzlanma ihtimali",float(temp),"°C",True))
+            if snow is not None and snow>=1:
+                events.append(("Kar yağışı",float(snow),"cm/gün",snow>=5))
+            if rain is not None and rain>=20:
+                events.append(("Yoğun yağış",float(rain),"mm/gün",rain>=50))
+            if gust is not None and gust>=50:
+                events.append(("Kuvvetli rüzgâr hamlesi",float(gust),"km/sa",gust>=80))
+            results.setdefault((index,day),{})[model]=events
+    return results
+
+def monitor_national_corridors(data,state):
+    """Ana karayolu ağını tarar; özel rota listesi bu aşamada kullanılmaz."""
+    LOG.info("Türkiye ana karayolu koridorları taraması başlıyor (%d koridor).",len(MAIN_ROAD_CORRIDORS))
+    built=[];all_points=[]
+    for corridor in MAIN_ROAD_CORRIDORS:
+        try:
+            geometry=_route_geometry(corridor)
+            samples=_sample_road(geometry,5)
+            built.append((corridor,samples))
+            all_points.extend(samples)
+            LOG.info("%s: gerçek yol geometrisi ve %d örnek nokta hazır.",corridor["name"],len(samples))
+        except Exception as exc:
+            LOG.warning("%s atlandı; yol geometrisi doğrulanamadı: %s",corridor["name"],exc)
+    if not built:
+        LOG.error("Ana karayolu koridorlarından hiçbiri doğrulanamadı; risk yok sonucu üretilmedi.")
         return
-    headers={"User-Agent":"MeteoScope-TR weather route monitor"}
-    for route in routes:
-        if not route.get("enabled",True):continue
-        rid=str(route.get("id","")).strip()
-        origin=str(route.get("origin","")).strip();destination=str(route.get("destination","")).strip()
-        mode=str(route.get("mode","Özel araç")).strip()
-        if not rid or not origin or not destination:raise GateError("Rota kaydında id, origin ve destination alanları zorunludur.")
-        if mode not in ("Özel araç","Otobüs"):
-            LOG.warning("%s: şu an otomatik yol geometrisi yalnızca karayolu rotalarında etkin.",rid);continue
-        def geocode(q):
-            r=requests.get("https://nominatim.openstreetmap.org/search",params={"q":q,"format":"jsonv2","limit":1,"countrycodes":"tr"},headers=headers,timeout=25)
-            r.raise_for_status();items=r.json()
-            if not items:raise GateError(f"Rota konumu bulunamadı: {q}")
-            return float(items[0]["lat"]),float(items[0]["lon"])
-        lat1,lon1=geocode(origin);time.sleep(1.1);lat2,lon2=geocode(destination)
-        r=requests.get(f"https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}",
-            params={"overview":"full","geometries":"geojson"},headers=headers,timeout=30)
-        r.raise_for_status();payload=r.json()
-        if payload.get("code")!="Ok" or not payload.get("routes"):raise GateError(f"{rid}: karayolu güzergâhı bulunamadı.")
-        coords=payload["routes"][0]["geometry"]["coordinates"]
-        # Uniformly sample points along the returned road geometry.
-        coords=[(float(x[1]),float(x[0])) for x in coords]
-        lengths=[((coords[i+1][0]-coords[i][0])**2+(coords[i+1][1]-coords[i][1])**2)**.5 for i in range(len(coords)-1)]
-        total=sum(lengths)
-        if total<=0:raise GateError(f"{rid}: rota geometrisi geçersiz.")
-        count=max(5,min(9,int(payload["routes"][0].get("distance",0)/1000/150)+2))
-        points=[]
-        for j in range(count):
-            target=total*j/(count-1);walk=0;chosen=coords[-1]
-            for i,seg in enumerate(lengths):
-                if walk+seg>=target or i==len(lengths)-1:
-                    ratio=0 if seg==0 else (target-walk)/seg
-                    chosen=(coords[i][0]+(coords[i+1][0]-coords[i][0])*ratio,coords[i][1]+(coords[i+1][1]-coords[i][1])*ratio);break
-                walk+=seg
-            points.append(chosen)
-        params={"latitude":",".join(f"{p[0]:.4f}" for p in points),"longitude":",".join(f"{p[1]:.4f}" for p in points),
-            "hourly":"temperature_2m,precipitation,snowfall,wind_gusts_10m,visibility","forecast_days":7,
-            "timezone":"Europe/Istanbul","wind_speed_unit":"kmh","precipitation_unit":"mm"}
-        forecasts=get_json(API,params)
-        if isinstance(forecasts,dict):forecasts=[forecasts]
-        if len(forecasts)!=len(points):raise GateError(f"{rid}: rota tahmin noktaları eksik.")
-        daily_risks={}
-        for idx,item in enumerate(forecasts,1):
-            hourly=item.get("hourly") or {};times=hourly.get("time") or []
-            if not times:raise GateError(f"{rid}: saatlik tahmin verisi eksik.")
-            for day in sorted({str(t)[:10] for t in times}):
-                ix=[k for k,t in enumerate(times) if str(t)[:10]==day]
-                def vals(key):
-                    arr=hourly.get(key) or []
-                    return [arr[k] for k in ix if k<len(arr) and arr[k] is not None]
-                temp=vals("temperature_2m");rain=vals("precipitation");snow=vals("snowfall")
-                gust=vals("wind_gusts_10m");vis=vals("visibility");risk=[]
-                if temp and min(temp)<=0 and ((rain and sum(rain)>0) or (snow and sum(snow)>0)):risk.append("Don ve buzlanma ihtimali")
-                if snow and sum(snow)>=1:risk.append(f"Kar yağışı: {sum(snow):.1f} cm/gün")
-                if rain and sum(rain)>=20:risk.append(f"Yoğun yağış: {sum(rain):.1f} mm/gün")
-                elif rain and sum(rain)>=10:risk.append(f"Kuvvetli yağış: {sum(rain):.1f} mm/gün")
-                if gust and max(gust)>=50:risk.append(f"Kuvvetli rüzgâr hamlesi: {max(gust):.0f} km/sa")
-                if vis and min(vis)<1000:risk.append(f"Düşük görüş: {min(vis):.0f} m")
-                if risk:
-                    daily_risks.setdefault(day,[]).append({"point":f"Rota kesimi {idx}/{len(points)}",
-                        "description":"; ".join(risk),"time":day})
-        for day,risks in daily_risks.items():
-            signature="|".join(sorted({x["description"] for x in risks}))
-            digest=hashlib.sha256((rid+"|"+day).encode()).hexdigest()[:20]
-            event_key=f"route:{digest}"
-            if "route-post:"+event_key in state["published"] or "route-story:"+event_key in state["published"] or event_key in state["unknown"]:continue
+    model_payloads={}
+    for label,model in ROUTE_MODELS.items():
+        try:
+            model_payloads[label]=_route_model_batch(all_points,model)
+        except Exception as exc:
+            LOG.warning("%s koridor tahmini alınamadı: %s",label,exc)
+    if len(model_payloads)<2:
+        LOG.error("En az iki bağımsız model verisi alınamadı; ulusal rota uyarısı yayımlanmayacak.")
+        return
+    dates=sorted(set((model_payloads[next(iter(model_payloads))][0].get("daily") or {}).get("time") or []))
+    if not dates:
+        LOG.error("Ana karayolu tahmin tarihleri eksik; paylaşım yapılmadı.")
+        return
+    by_model={}
+    for label,payloads in model_payloads.items():
+        by_model[label]=_route_point_events(payloads,dates)
+    offset=0
+    for corridor,samples in built:
+        point_events=[]
+        for local_index,point in enumerate(samples):
+            global_index=offset+local_index
+            point_events.append((global_index,point))
+        offset+=len(samples)
+        for day in dates:
+            risk_points=[]
+            for global_index,point in point_events:
+                model_events=[by_model[label].get((global_index,day),[]) for label in model_payloads]
+                if len(model_events)<2:continue
+                common=[]
+                for event_name,value,unit,severe in model_events[0]:
+                    support=[]
+                    for label in model_payloads:
+                        candidates=by_model[label].get((global_index,day),[])
+                        if any(x[0]==event_name for x in candidates):support.append(label)
+                    if len(support)>=2:
+                        values=[x[1] for events in model_events for x in events if x[0]==event_name]
+                        severe_flag=any(x[3] for events in model_events for x in events if x[0]==event_name)
+                        common.append((event_name,max(values),unit,severe_flag))
+                if common:
+                    descriptions="; ".join(f"{name}: {val:.1f} {unit}" for name,val,unit,_ in common)
+                    risk_points.append({
+                        "point":f"Ana koridor kesimi {len(risk_points)+1}",
+                        "description":descriptions,
+                        "time":day,
+                        "severe":any(x[3] for x in common),
+                    })
+            # Tek bir sıradan örnek nokta gürültüsünü paylaşma; en az iki kesim
+            # desteklemeli. Çok şiddetli, iki modelce doğrulanmış olay tek noktada yeterli.
+            if len(risk_points)<2 and not any(x["severe"] for x in risk_points):
+                continue
+            event_key=f"national-road:{corridor['id']}:{day}"
+            post_key="route-post:"+event_key
+            story_key="route-story:"+event_key
+            if post_key in state["published"] or post_key in state["unknown"]:
+                if story_key in state["published"]:continue
+                # Feed gönderisi varsa yalnızca eksik Story adımı yeniden denenir.
+            if story_key in state["published"] and post_key in state["published"]:continue
+            route={"id":corridor["id"],"origin":corridor["cities"][0],
+                   "destination":corridor["cities"][-1],"mode":"Ana karayolu koridoru"}
             postdata={"date":day,"updated":data["updated"]}
-            path=route_image({"id":rid,"origin":origin,"destination":destination,"mode":mode},risks,postdata)
-            commit([str(path.relative_to(ROOT))],"MeteoScope güzergâh uyarı görseli")
-            caption=(f"⚠️ GÜZERGÂH HAVA UYARISI\n{origin} → {destination}\nTarih: {day}\n\n"+
-                "\n".join(f"• {x['point']}: {x['description']}" for x in risks[:4])+
-                "\n\nMeteoScope-TR rota koridoru tahminidir.\n#MeteoScopeTR #YolDurumu #HavaDurumu")
+            path=route_image(route,risk_points,postdata)
+            commit([str(path.relative_to(ROOT))],"MeteoScope ulusal karayolu uyarı görseli")
+            caption=(f"⚠️ TÜRKİYE ANA KARAYOLU HAVA UYARISI\n{corridor['name']}\nTarih: {day}\n\n"+
+                "\n".join(f"• {x['point']}: {x['description']}" for x in risk_points[:4])+
+                "\n\nUyarı, koridor üzerindeki örnek yol noktalarında en az iki modelin ortak sinyaline dayanır. "
+                "Bu bir yol kapanma/ trafik bildirimi değildir; yolculuk öncesi güncel koşulları kontrol edin.\n"
+                "#MeteoScopeTR #YolHavaDurumu #Meteoroloji")
             publish_route_post_and_story(path,event_key,state,caption)
+    LOG.info("Türkiye ana karayolu koridor taraması tamamlandı.")
 
 def main():
     now=datetime.now(TZ);daily_due=(now.hour==8 and now.minute<20) or os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch"
@@ -575,7 +690,7 @@ def main():
             for event,_ in new[:4]:state["published"][event]={"status":"included_in_story","at":datetime.now(TZ).isoformat()}
             STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Kritik olay tekilleştirme")
     else:LOG.info("Yeni doğrulanmış kritik olay yok.")
-    monitor_routes(data,state)
+    monitor_national_corridors(data,state)
     state["last_run"]=datetime.now(TZ).isoformat();STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
     commit(["instagram_state.json"],"Instagram otomasyon çalışma kaydı")
     LOG.info("Tamamlandı.")
