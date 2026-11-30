@@ -299,11 +299,19 @@ def publish(path,key,state):
             state["published"].pop(key,None);STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
             commit(["instagram_state.json"],"Instagram medya oluşturma hatası");raise RuntimeError(f"Meta medya hatası: {data}")
         container=data["id"]
-        check=requests.get(f"{GRAPH}/{container}",params={"fields":"status_code","access_token":TOKEN},timeout=30)
-        status=check.json()
-        if check.status_code>=400 or status.get("status_code") in ("ERROR","EXPIRED"):
+        status={}
+        for attempt in range(10):
+            check=requests.get(f"{GRAPH}/{container}",params={"fields":"status_code","access_token":TOKEN},timeout=30)
+            status=check.json()
+            if check.status_code>=400 or status.get("status_code") in ("ERROR","EXPIRED"):
+                state["published"].pop(key,None);STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
+                commit(["instagram_state.json"],"Instagram konteyner hatası");raise RuntimeError(f"Meta konteyner hatası: {status}")
+            if status.get("status_code")=="FINISHED":
+                break
+            time.sleep(3)
+        else:
             state["published"].pop(key,None);STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
-            commit(["instagram_state.json"],"Instagram konteyner hatası");raise RuntimeError(f"Meta konteyner hazır değil: {status}")
+            commit(["instagram_state.json"],"Instagram konteyner zaman aşımı");raise RuntimeError(f"Meta konteyneri zamanında hazır olmadı: {status}")
         r=requests.post(f"{GRAPH}/{IG_ID}/media_publish",data={"creation_id":container,"access_token":TOKEN},timeout=60)
         data=r.json()
         if r.status_code>=400 or not data.get("id"):
@@ -326,7 +334,16 @@ def main():
     state=load_state()
     if daily_due:
         imgs=daily_images(data,verified);commit([str(p.relative_to(ROOT)) for p in imgs],"MeteoScope günlük Instagram hikâyeleri")
-        for i,p in enumerate(imgs,1):publish(p,f"daily:{data['date']}:slide:{i}",state)
+        daily_published={}
+        for i,p in enumerate(imgs,1):
+            daily_published[i]=publish(p,f"daily:{data['date']}:slide:{i}",state)
+        # Kritik olaylar günlük 4. sayfada yayımlandıysa aynı gün ikinci kez ayrı uyarı olarak paylaşma.
+        if daily_published.get(4):
+            for alert in verified:
+                eid=hashlib.sha256((alert["il"]+"|"+alert["tip"]+"|"+str(alert["zaman"])[:10]).encode()).hexdigest()[:20]
+                state["published"]["alert:"+eid]={"status":"included_in_daily_story","at":datetime.now(TZ).isoformat()}
+            STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
+            commit(["instagram_state.json"],"Günlük hikâyede paylaşılan kritik olayları tekilleştir")
     new=[]
     for a in verified:
         eid=hashlib.sha256((a["il"]+"|"+a["tip"]+"|"+str(a["zaman"])[:10]).encode()).hexdigest()[:20]
