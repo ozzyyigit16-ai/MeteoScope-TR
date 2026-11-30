@@ -28,8 +28,15 @@ Instagram Login Facebook Sayfası bağlantısını zorunlu tutmaz. Meta uygulama
 ## Görseller
 Görseller instagram-media klasörüne kaydedilir ve GitHub'a commit edilir. Meta'nın görseli alabilmesi için raw GitHub HTTPS bağlantısı herkese açık olmalıdır; worker her görselin URL'sini yayın öncesinde kontrol eder.
 
-## Rota uyarıları
-instagram_routes.json şimdilik boş bırakılmıştır. Mevcut uygulamada kullanıcı tarafından o anda sorgulanan rota analizi vardır; sürekli izlenecek kayıtlı rota listesi yoktur. Kullanıcı tarafından doğrulanmış başlangıç ve varış noktaları eklenmeden hiçbir rota izlenmez.
+## Rota uyarıları — 1. aşama: Türkiye ana karayolu koridorları
+
+- Sistem artık boş bir özel rota listesine bağlı değil; Türkiye genelindeki sekiz ana karayolu koridorunu otomatik tarar.
+- Her koridorun yol geometrisi OSRM / OpenStreetMap üzerinden gerçek karayolu ağı olarak alınır. Yol geometrisi doğrulanamazsa o koridor için risk yok sonucu üretilmez ve paylaşım yapılmaz.
+- Her koridor boyunca beş temsilî nokta seçilir; 3 günlük tahmin ECMWF IFS ve GFS modellerinden ayrı ayrı alınır.
+- Bir riskin yayımlanması için en az iki modelin aynı risk türünü aynı koridor kesiminde desteklemesi ve normal koşullarda en az iki kesimde sinyal görülmesi gerekir. Çok şiddetli sinyal iki modelce destekleniyorsa tek kesim de yeterli olabilir.
+- Aynı koridor ve tahmin tarihi için tekrar paylaşım engellenir. Rota uyarısı önce gönderi, ardından Story olarak yayımlanır.
+- Bu aşama ana karayolu omurgasıdır; bütün sokakları, bütün ilçe yollarını veya anlık trafik/yol kapanmalarını kapsamaz. Hava tahmini, yolun açık olduğu anlamına gelmez.
+- İkinci aşamada demiryolu, havayolu ve denizyolu; üçüncü aşamada kullanıcı tarafından belirlenen özel rotalar eklenecektir. `instagram_routes.json` bu sonraki özel rota aşaması için ayrılmıştır.
 
 ## Zamanlama
 GitHub Actions UTC cron kullanır. 05.00 UTC Türkiye'de 08.00; diğer saatler de UTC+3 dönüşümüdür. GitHub zamanlanmış işlerde birkaç dakikalık gecikme olabilir.
