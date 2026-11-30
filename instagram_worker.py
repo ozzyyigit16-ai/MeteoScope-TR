@@ -408,6 +408,49 @@ def publish_carousel(paths,key,state,caption):
         STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Carousel yayın hatası")
         raise
 
+def publish_feed_image(path,key,state,caption):
+    if not IG_ID or not TOKEN:
+        LOG.warning("Instagram kimlik bilgileri eksik; gönderi yayımlanmadı.")
+        return False
+    if key in state["published"] or key in state["unknown"]:return False
+    url=f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/{path.relative_to(ROOT).as_posix()}"
+    probe=None
+    for attempt in range(5):
+        probe=requests.get(url,timeout=25)
+        if probe.status_code==200 and probe.headers.get("Content-Type","").lower().startswith("image/"):break
+        if attempt<4:time.sleep(3)
+    if probe is None or probe.status_code!=200 or not probe.headers.get("Content-Type","").lower().startswith("image/"):
+        raise RuntimeError(f"Güzergâh gönderisi görseli erişilemiyor: {path.name}")
+    state["published"][key]={"status":"preparing","at":datetime.now(TZ).isoformat()}
+    STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Güzergâh gönderisi hazırlığı")
+    try:
+        r=requests.post(f"{GRAPH}/{IG_ID}/media",data={"image_url":url,"caption":caption,"access_token":TOKEN},timeout=45)
+        payload=r.json()
+        if r.status_code>=400 or not payload.get("id"):raise RuntimeError(f"Güzergâh gönderi konteyner hatası: {payload}")
+        container=payload["id"];wait_container(container)
+        r=requests.post(f"{GRAPH}/{IG_ID}/media_publish",data={"creation_id":container,"access_token":TOKEN},timeout=60)
+        payload=r.json()
+        if r.status_code>=400 or not payload.get("id"):raise RuntimeError(f"Güzergâh gönderisi yayımlanamadı: {payload}")
+        state["published"][key]={"status":"published","media_id":payload["id"],"at":datetime.now(TZ).isoformat()}
+        STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Güzergâh gönderisi yayın kaydı")
+        return True
+    except requests.RequestException as e:
+        state["published"].pop(key,None);state["unknown"][key]={"reason":str(e)[:200],"at":datetime.now(TZ).isoformat()}
+        STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Belirsiz güzergâh gönderisi sonucu")
+        raise
+    except Exception:
+        state["published"].pop(key,None);STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
+        commit(["instagram_state.json"],"Güzergâh gönderisi hatası");raise
+
+def publish_route_post_and_story(path,event_key,state,caption):
+    # First publish the route warning as a feed post. Only after success, publish its Story version.
+    feed_ok=publish_feed_image(path,"route-post:"+event_key,state,caption)
+    if not feed_ok:return False
+    story_ok=publish(path,"route-story:"+event_key,state)
+    if not story_ok:
+        LOG.error("Güzergâh gönderisi yayımlandı ancak Story paylaşımı tamamlanmadı: %s",event_key)
+    return True
+
 def main():
     now=datetime.now(TZ);daily_due=(now.hour==8 and now.minute<20) or os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch"
     LOG.info("Worker başladı: %s",now.isoformat())
