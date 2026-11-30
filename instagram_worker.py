@@ -451,6 +451,102 @@ def publish_route_post_and_story(path,event_key,state,caption):
         LOG.error("Güzergâh gönderisi yayımlandı ancak Story paylaşımı tamamlanmadı: %s",event_key)
     return True
 
+def route_image(route,risks,data):
+    folder=MEDIA/data["date"].replace("-","")
+    im,d=base_feed()
+    d.text((72,205),"GÜZERGÂH HAVA UYARISI",font=font(39,True),fill=(255,220,210))
+    d.text((72,275),route["origin"]+" → "+route["destination"],font=font(24,True),fill="white")
+    d.text((72,330),f"{route['mode']} | {data['date']}",font=font(21),fill=(105,219,231))
+    y=410
+    for risk in risks[:4]:
+        d.rounded_rectangle((72,y,1008,y+175),radius=22,fill=(73,37,42),outline=(218,106,94),width=2)
+        d.text((100,y+22),risk["point"],font=font(20,True),fill=(255,226,218))
+        wrap(d,risk["description"],100,y+65,font(20),"white",850)
+        d.text((100,y+128),risk["time"],font=font(18),fill=(255,191,171));y+=190
+    wrap(d,"Rota koridoru boyunca örneklenen hava tahminidir. Yolculuk öncesinde güncel koşulları yeniden kontrol edin.",82,1120,font(18),(184,208,220),900)
+    feed_footer(d,data["updated"])
+    return save(im,folder/f"route-{route['id']}-{data['date']}.jpg")
+
+def monitor_routes(data,state):
+    cfg=json.loads((ROOT/"instagram_routes.json").read_text(encoding="utf-8"))
+    routes=cfg.get("routes",[])
+    if not routes:
+        LOG.info("İzlenecek güzergâh tanımlanmamış; rota yayını beklemede.")
+        return
+    headers={"User-Agent":"MeteoScope-TR weather route monitor"}
+    for route in routes:
+        if not route.get("enabled",True):continue
+        rid=str(route.get("id","")).strip()
+        origin=str(route.get("origin","")).strip();destination=str(route.get("destination","")).strip()
+        mode=str(route.get("mode","Özel araç")).strip()
+        if not rid or not origin or not destination:raise GateError("Rota kaydında id, origin ve destination alanları zorunludur.")
+        if mode not in ("Özel araç","Otobüs"):
+            LOG.warning("%s: şu an otomatik yol geometrisi yalnızca karayolu rotalarında etkin.",rid);continue
+        def geocode(q):
+            r=requests.get("https://nominatim.openstreetmap.org/search",params={"q":q,"format":"jsonv2","limit":1,"countrycodes":"tr"},headers=headers,timeout=25)
+            r.raise_for_status();items=r.json()
+            if not items:raise GateError(f"Rota konumu bulunamadı: {q}")
+            return float(items[0]["lat"]),float(items[0]["lon"])
+        lat1,lon1=geocode(origin);time.sleep(1.1);lat2,lon2=geocode(destination)
+        r=requests.get(f"https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}",
+            params={"overview":"full","geometries":"geojson"},headers=headers,timeout=30)
+        r.raise_for_status();payload=r.json()
+        if payload.get("code")!="Ok" or not payload.get("routes"):raise GateError(f"{rid}: karayolu güzergâhı bulunamadı.")
+        coords=payload["routes"][0]["geometry"]["coordinates"]
+        # Uniformly sample points along the returned road geometry.
+        coords=[(float(x[1]),float(x[0])) for x in coords]
+        lengths=[((coords[i+1][0]-coords[i][0])**2+(coords[i+1][1]-coords[i][1])**2)**.5 for i in range(len(coords)-1)]
+        total=sum(lengths)
+        if total<=0:raise GateError(f"{rid}: rota geometrisi geçersiz.")
+        count=max(5,min(9,int(payload["routes"][0].get("distance",0)/1000/150)+2))
+        points=[]
+        for j in range(count):
+            target=total*j/(count-1);walk=0;chosen=coords[-1]
+            for i,seg in enumerate(lengths):
+                if walk+seg>=target or i==len(lengths)-1:
+                    ratio=0 if seg==0 else (target-walk)/seg
+                    chosen=(coords[i][0]+(coords[i+1][0]-coords[i][0])*ratio,coords[i][1]+(coords[i+1][1]-coords[i][1])*ratio);break
+                walk+=seg
+            points.append(chosen)
+        params={"latitude":",".join(f"{p[0]:.4f}" for p in points),"longitude":",".join(f"{p[1]:.4f}" for p in points),
+            "hourly":"temperature_2m,precipitation,snowfall,wind_gusts_10m,visibility","forecast_days":7,
+            "timezone":"Europe/Istanbul","wind_speed_unit":"kmh","precipitation_unit":"mm"}
+        forecasts=get_json(API,params)
+        if isinstance(forecasts,dict):forecasts=[forecasts]
+        if len(forecasts)!=len(points):raise GateError(f"{rid}: rota tahmin noktaları eksik.")
+        daily_risks={}
+        for idx,item in enumerate(forecasts,1):
+            hourly=item.get("hourly") or {};times=hourly.get("time") or []
+            if not times:raise GateError(f"{rid}: saatlik tahmin verisi eksik.")
+            for day in sorted({str(t)[:10] for t in times}):
+                ix=[k for k,t in enumerate(times) if str(t)[:10]==day]
+                def vals(key):
+                    arr=hourly.get(key) or []
+                    return [arr[k] for k in ix if k<len(arr) and arr[k] is not None]
+                temp=vals("temperature_2m");rain=vals("precipitation");snow=vals("snowfall")
+                gust=vals("wind_gusts_10m");vis=vals("visibility");risk=[]
+                if temp and min(temp)<=0 and ((rain and sum(rain)>0) or (snow and sum(snow)>0)):risk.append("Don ve buzlanma ihtimali")
+                if snow and sum(snow)>=1:risk.append(f"Kar yağışı: {sum(snow):.1f} cm/gün")
+                if rain and sum(rain)>=20:risk.append(f"Yoğun yağış: {sum(rain):.1f} mm/gün")
+                elif rain and sum(rain)>=10:risk.append(f"Kuvvetli yağış: {sum(rain):.1f} mm/gün")
+                if gust and max(gust)>=50:risk.append(f"Kuvvetli rüzgâr hamlesi: {max(gust):.0f} km/sa")
+                if vis and min(vis)<1000:risk.append(f"Düşük görüş: {min(vis):.0f} m")
+                if risk:
+                    daily_risks.setdefault(day,[]).append({"point":f"Rota kesimi {idx}/{len(points)}",
+                        "description":"; ".join(risk),"time":day})
+        for day,risks in daily_risks.items():
+            signature="|".join(sorted({x["description"] for x in risks}))
+            digest=hashlib.sha256((rid+"|"+day+"|"+signature).encode()).hexdigest()[:20]
+            event_key=f"route:{digest}"
+            if "route-post:"+event_key in state["published"] or "route-story:"+event_key in state["published"] or event_key in state["unknown"]:continue
+            postdata={"date":day,"updated":data["updated"]}
+            path=route_image({"id":rid,"origin":origin,"destination":destination,"mode":mode},risks,postdata)
+            commit([str(path.relative_to(ROOT))],"MeteoScope güzergâh uyarı görseli")
+            caption=(f"⚠️ GÜZERGÂH HAVA UYARISI\n{origin} → {destination}\nTarih: {day}\n\n"+
+                "\n".join(f"• {x['point']}: {x['description']}" for x in risks[:4])+
+                "\n\nMeteoScope-TR rota koridoru tahminidir.\n#MeteoScopeTR #YolDurumu #HavaDurumu")
+            publish_route_post_and_story(path,event_key,state,caption)
+
 def main():
     now=datetime.now(TZ);daily_due=(now.hour==8 and now.minute<20) or os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch"
     LOG.info("Worker başladı: %s",now.isoformat())
@@ -476,6 +572,7 @@ def main():
             for event,_ in new[:4]:state["published"][event]={"status":"included_in_story","at":datetime.now(TZ).isoformat()}
             STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Kritik olay tekilleştirme")
     else:LOG.info("Yeni doğrulanmış kritik olay yok.")
+    monitor_routes(data,state)
     state["last_run"]=datetime.now(TZ).isoformat();STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
     commit(["instagram_state.json"],"Instagram otomasyon çalışma kaydı")
     LOG.info("Tamamlandı.")
