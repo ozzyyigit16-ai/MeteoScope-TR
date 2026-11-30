@@ -13,7 +13,7 @@ MEDIA=ROOT/"instagram-media"
 STATE=ROOT/"instagram_state.json"
 IG_ID=os.getenv("IG_USER_ID","").strip()
 TOKEN=os.getenv("IG_ACCESS_TOKEN","").strip()
-VERSION=os.getenv("META_API_VERSION","v25.0")
+VERSION=os.getenv("META_API_VERSION","v27.0")
 REPO=os.getenv("GITHUB_REPOSITORY","ozzyyigit16-ai/MeteoScope-TR")
 BRANCH=os.getenv("GITHUB_REF_NAME","main")
 GRAPH=f"https://graph.instagram.com/{VERSION}"
@@ -286,9 +286,14 @@ def publish(path,key,state):
     if key in state["published"] or key in state["unknown"]:
         LOG.info("Tekrar paylaşım engellendi: %s",key);return False
     url=f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/{path.relative_to(ROOT).as_posix()}"
-    probe=requests.get(url,timeout=25)
-    if probe.status_code!=200 or not probe.headers.get("Content-Type","").lower().startswith("image/"):
-        raise RuntimeError(f"Story görsel URL kontrolü başarısız: HTTP {probe.status_code}")
+    probe=None
+    for attempt in range(5):
+        probe=requests.get(url,timeout=25)
+        if probe.status_code==200 and probe.headers.get("Content-Type","").lower().startswith("image/"):
+            break
+        if attempt<4:time.sleep(3)
+    if probe is None or probe.status_code!=200 or not probe.headers.get("Content-Type","").lower().startswith("image/"):
+        raise RuntimeError(f"Story görsel URL kontrolü başarısız: HTTP {probe.status_code if probe else 'yanıt yok'}")
     state["published"][key]={"status":"preparing","at":datetime.now(TZ).isoformat()}
     STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Instagram yayın hazırlığı")
     container=None
