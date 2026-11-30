@@ -1,0 +1,4 @@
+{
+  "routes": [],
+  "notes": "Only add routes after the user explicitly confirms origin and destination. Empty list means route alerts are disabled."
+}
