@@ -444,11 +444,14 @@ def publish_feed_image(path,key,state,caption):
 
 def publish_route_post_and_story(path,event_key,state,caption):
     # First publish the route warning as a feed post. Only after success, publish its Story version.
-    feed_ok=publish_feed_image(path,"route-post:"+event_key,state,caption)
-    if not feed_ok:return False
-    story_ok=publish(path,"route-story:"+event_key,state)
-    if not story_ok:
-        LOG.error("Güzergâh gönderisi yayımlandı ancak Story paylaşımı tamamlanmadı: %s",event_key)
+    post_key="route-post:"+event_key
+    story_key="route-story:"+event_key
+    if post_key not in state["published"]:
+        feed_ok=publish_feed_image(path,post_key,state,caption)
+        if not feed_ok and post_key not in state["published"]:return False
+    if story_key not in state["published"]:
+        story_ok=publish(path,story_key,state)
+        if not story_ok:LOG.error("Güzergâh gönderisi yayımlandı ancak Story paylaşımı tamamlanmadı: %s",event_key)
     return True
 
 def route_image(route,risks,data):
@@ -536,7 +539,7 @@ def monitor_routes(data,state):
                         "description":"; ".join(risk),"time":day})
         for day,risks in daily_risks.items():
             signature="|".join(sorted({x["description"] for x in risks}))
-            digest=hashlib.sha256((rid+"|"+day+"|"+signature).encode()).hexdigest()[:20]
+            digest=hashlib.sha256((rid+"|"+day).encode()).hexdigest()[:20]
             event_key=f"route:{digest}"
             if "route-post:"+event_key in state["published"] or "route-story:"+event_key in state["published"] or event_key in state["unknown"]:continue
             postdata={"date":day,"updated":data["updated"]}
