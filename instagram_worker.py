@@ -13,7 +13,7 @@ MEDIA=ROOT/"instagram-media"
 STATE=ROOT/"instagram_state.json"
 IG_ID=os.getenv("IG_USER_ID","").strip()
 TOKEN=os.getenv("IG_ACCESS_TOKEN","").strip()
-VERSION=os.getenv("META_API_VERSION","v27.0")
+VERSION=os.getenv("META_API_VERSION","v25.0")
 REPO=os.getenv("GITHUB_REPOSITORY","ozzyyigit16-ai/MeteoScope-TR")
 BRANCH=os.getenv("GITHUB_REF_NAME","main")
 GRAPH=f"https://graph.instagram.com/{VERSION}"
@@ -237,7 +237,7 @@ def daily_images(data,alerts):
     d.text((76,330),"En az iki modelin desteklediği kritik sinyaller",font=font(24),fill=(105,219,231))
     if alerts:
         y=450
-        for a in alerts[:5]:
+        for a in alerts[:4]:
             d.rounded_rectangle((76,y,1004,y+205),radius=24,fill=(73,37,42),outline=(218,106,94),width=2)
             d.text((108,y+28),f"{a['il']} · {a['tip']}",font=font(24,True),fill=(255,226,218))
             d.text((108,y+90),f"{a['deger']:.1f} {a['birim']} | {str(a['zaman'])[:16]}",font=font(22),fill="white")
@@ -350,10 +350,10 @@ def main():
         key="alert:"+eid
         if key not in state["published"] and key not in state["unknown"]:new.append((key,a))
     if new:
-        path=critical_image([x[1] for x in new[:5]],data);commit([str(path.relative_to(ROOT))],"MeteoScope kritik uyarı görseli")
-        key="critical:"+hashlib.sha256("|".join(x[0] for x in new[:5]).encode()).hexdigest()[:20]
+        path=critical_image([x[1] for x in new[:4]],data);commit([str(path.relative_to(ROOT))],"MeteoScope kritik uyarı görseli")
+        key="critical:"+hashlib.sha256("|".join(x[0] for x in new[:4]).encode()).hexdigest()[:20]
         if publish(path,key,state):
-            for event,_ in new[:5]:state["published"][event]={"status":"included_in_story","at":datetime.now(TZ).isoformat()}
+            for event,_ in new[:4]:state["published"][event]={"status":"included_in_story","at":datetime.now(TZ).isoformat()}
             STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Kritik olay tekilleştirme")
     else:LOG.info("Yeni doğrulanmış kritik olay yok.")
     state["last_run"]=datetime.now(TZ).isoformat();STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
