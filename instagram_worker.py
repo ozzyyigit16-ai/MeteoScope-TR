@@ -339,7 +339,7 @@ def main():
             daily_published[i]=publish(p,f"daily:{data['date']}:slide:{i}",state)
         # Kritik olaylar günlük 4. sayfada yayımlandıysa aynı gün ikinci kez ayrı uyarı olarak paylaşma.
         if daily_published.get(4):
-            for alert in verified:
+            for alert in verified[:4]:
                 eid=hashlib.sha256((alert["il"]+"|"+alert["tip"]+"|"+str(alert["zaman"])[:10]).encode()).hexdigest()[:20]
                 state["published"]["alert:"+eid]={"status":"included_in_daily_story","at":datetime.now(TZ).isoformat()}
             STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
