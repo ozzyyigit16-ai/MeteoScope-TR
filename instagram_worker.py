@@ -194,6 +194,18 @@ def save(im,path):
     if path.stat().st_size>7_500_000:raise RuntimeError("Story görseli 7.5 MB sınırını aştı")
     return path
 
+def base_feed():
+    im=Image.new("RGB",(1080,1350),(7,25,48)); d=ImageDraw.Draw(im)
+    d.rounded_rectangle((28,28,1052,1322),radius=36,outline=(38,120,154),width=3)
+    d.text((72,58),"METEOSCOPE-TR",font=font(32,True),fill=(105,218,231))
+    d.text((72,106),"TÜRKİYE METEOROLOJİ BÜLTENİ",font=font(20),fill=(190,220,235))
+    return im,d
+
+def feed_footer(d,updated):
+    d.line((72,1260,1008,1260),fill=(45,92,121),width=2)
+    d.text((72,1274),f"Veri: Open-Meteo | Güncelleme: {updated}",font=font(16),fill=(169,198,215))
+    d.text((72,1302),"İl merkezi tahminidir; yerel farklılıklar görülebilir.",font=font(15),fill=(142,176,196))
+
 def daily_images(data,alerts):
     rows=data["rows"]; folder=MEDIA/data["date"].replace("-","")
     hot=max(rows,key=lambda r:r["temperature_2m_max"]); cold=min(rows,key=lambda r:r["temperature_2m_min"])
@@ -201,50 +213,56 @@ def daily_images(data,alerts):
     snow=sorted(rows,key=lambda r:r.get("snowfall_sum") or 0,reverse=True)
     wind=sorted(rows,key=lambda r:r.get("wind_gusts_10m_max") or 0,reverse=True)
     imgs=[]
-    im,d=base(); d.text((76,250),"BUGÜN TÜRKİYE'DE",font=font(54,True),fill="white")
-    d.text((76,330),datetime.now(TZ).strftime("%d.%m.%Y"),font=font(34),fill=(105,219,231))
-    d.rounded_rectangle((76,450,1004,780),radius=32,fill=(14,57,86),outline=(44,133,160),width=2)
-    d.text((118,500),"81 İL MERKEZİ TARANDI",font=font(30,True),fill=(177,225,239))
-    d.text((118,575),f"{cold['temperature_2m_min']:.0f}° — {hot['temperature_2m_max']:.0f}°C",font=font(66,True),fill="white")
-    d.text((118,680),f"En düşük: {cold['il']} | En yüksek: {hot['il']}",font=font(24),fill=(196,224,235))
-    wrap(d,"Üç günlük tahminin ilk gününe ait Türkiye hava panoraması.",82,900,font(31),(230,242,248))
-    d.text((82,1080),"En yüksek yağış tahmini",font=font(29,True),fill=(105,219,231))
-    for i,r in enumerate(wet[:4]):d.text((100,1145+i*58),f"{r['il']}: {r['precipitation_sum'] or 0:.1f} mm",font=font(27),fill="white")
-    footer(d,data["updated"]); imgs.append(save(im,folder/"slide-01.jpg"))
+    im,d=base_feed(); d.text((72,205),"BUGÜN TÜRKİYE'DE",font=font(48,True),fill="white")
+    d.text((72,275),datetime.now(TZ).strftime("%d.%m.%Y"),font=font(30),fill=(105,219,231))
+    d.rounded_rectangle((72,365,1008,650),radius=28,fill=(14,57,86),outline=(44,133,160),width=2)
+    d.text((112,410),"81 İL MERKEZİ TARANDI",font=font(27,True),fill=(177,225,239))
+    d.text((112,475),f"{cold['temperature_2m_min']:.0f}° — {hot['temperature_2m_max']:.0f}°C",font=font(62,True),fill="white")
+    d.text((112,565),f"En düşük: {cold['il']} | En yüksek: {hot['il']}",font=font(22),fill=(196,224,235))
+    d.text((72,720),"EN YÜKSEK YAĞIŞ TAHMİNİ",font=font(25,True),fill=(105,219,231))
+    for i,r in enumerate(wet[:5]):
+        y=780+i*70; d.text((100,y),r["il"],font=font(26,True),fill="white")
+        d.text((760,y),f"{r['precipitation_sum'] or 0:.1f} mm",font=font(25),fill=(177,225,239))
+    feed_footer(d,data["updated"]); imgs.append(save(im,folder/"slide-01.jpg"))
 
-    im,d=base(); d.text((76,250),"YAĞIŞ & KAR GÖRÜNÜMÜ",font=font(46,True),fill="white")
-    y=450; d.text((82,y),"YAĞIŞ BEKLENTİSİ",font=font(28,True),fill=(105,219,231)); y+=70
-    for r in wet[:6]:
-        d.text((105,y),r["il"],font=font(28,True),fill="white"); d.text((760,y),f"{(r['precipitation_sum'] or 0):.1f} mm",font=font(27),fill=(177,225,239)); y+=65
-    y+=70; d.text((82,y),"KAR BEKLENTİSİ",font=font(28,True),fill=(105,219,231)); y+=70
+    im,d=base_feed(); d.text((72,205),"YAĞIŞ & KAR GÖRÜNÜMÜ",font=font(43,True),fill="white")
+    d.text((72,315),"YAĞIŞ BEKLENTİSİ",font=font(25,True),fill=(105,219,231))
+    y=380
+    for r in wet[:7]:
+        d.text((100,y),r["il"],font=font(25,True),fill="white")
+        d.text((760,y),f"{(r['precipitation_sum'] or 0):.1f} mm",font=font(24),fill=(177,225,239)); y+=62
+    y+=24; d.text((72,y),"KAR BEKLENTİSİ",font=font(25,True),fill=(105,219,231)); y+=58
     snowy=[r for r in snow if (r.get("snowfall_sum") or 0)>0]
     if snowy:
-        for r in snowy[:5]:
-            d.text((105,y),r["il"],font=font(27,True),fill="white"); d.text((760,y),f"{r['snowfall_sum']:.1f} cm",font=font(26),fill=(177,225,239)); y+=60
-    else:wrap(d,"İl merkezlerinde belirgin kar birikimi sinyali yok.",105,y,font(25),"white")
-    footer(d,data["updated"]); imgs.append(save(im,folder/"slide-02.jpg"))
+        for r in snowy[:4]:
+            d.text((100,y),r["il"],font=font(24,True),fill="white")
+            d.text((760,y),f"{r['snowfall_sum']:.1f} cm",font=font(23),fill=(177,225,239)); y+=54
+    else:wrap(d,"İl merkezlerinde belirgin kar birikimi sinyali yok.",100,y,font(23),"white")
+    feed_footer(d,data["updated"]); imgs.append(save(im,folder/"slide-02.jpg"))
 
-    im,d=base(); d.text((76,250),"SICAKLIK & RÜZGÂR",font=font(50,True),fill="white")
-    y=450; d.text((82,y),"EN YÜKSEK SICAKLIKLAR",font=font(27,True),fill=(255,183,120)); y+=70
-    for r in sorted(rows,key=lambda x:x["temperature_2m_max"],reverse=True)[:5]:
-        d.text((105,y),r["il"],font=font(28,True),fill="white"); d.text((760,y),f"{r['temperature_2m_max']:.0f}°C",font=font(28),fill=(255,208,169)); y+=62
-    y+=70; d.text((82,y),"KUVVETLİ RÜZGÂR HAMLELERİ",font=font(25,True),fill=(105,219,231)); y+=65
+    im,d=base_feed(); d.text((72,205),"SICAKLIK & RÜZGÂR",font=font(47,True),fill="white")
+    y=330; d.text((72,y),"EN YÜKSEK SICAKLIKLAR",font=font(25,True),fill=(255,183,120)); y+=62
+    for r in sorted(rows,key=lambda x:x["temperature_2m_max"],reverse=True)[:6]:
+        d.text((100,y),r["il"],font=font(24,True),fill="white")
+        d.text((760,y),f"{r['temperature_2m_max']:.0f}°C",font=font(24),fill=(255,208,169)); y+=58
+    y+=30; d.text((72,y),"KUVVETLİ RÜZGÂR HAMLELERİ",font=font(24,True),fill=(105,219,231)); y+=58
     for r in wind[:5]:
-        d.text((105,y),r["il"],font=font(27,True),fill="white"); d.text((760,y),f"{(r['wind_gusts_10m_max'] or 0):.0f} km/sa",font=font(26),fill=(177,225,239)); y+=60
-    footer(d,data["updated"]); imgs.append(save(im,folder/"slide-03.jpg"))
+        d.text((100,y),r["il"],font=font(23,True),fill="white")
+        d.text((760,y),f"{(r['wind_gusts_10m_max'] or 0):.0f} km/sa",font=font(22),fill=(177,225,239)); y+=52
+    feed_footer(d,data["updated"]); imgs.append(save(im,folder/"slide-03.jpg"))
 
-    im,d=base(); d.text((76,250),"ERKEN UYARI TARAMASI",font=font(46,True),fill="white")
-    d.text((76,330),"En az iki modelin desteklediği kritik sinyaller",font=font(24),fill=(105,219,231))
+    im,d=base_feed(); d.text((72,205),"ERKEN UYARI TARAMASI",font=font(42,True),fill="white")
+    d.text((72,270),"En az iki modelin desteklediği kritik sinyaller",font=font(21),fill=(105,219,231))
     if alerts:
-        y=450
+        y=350
         for a in alerts[:4]:
-            d.rounded_rectangle((76,y,1004,y+205),radius=24,fill=(73,37,42),outline=(218,106,94),width=2)
-            d.text((108,y+28),f"{a['il']} · {a['tip']}",font=font(24,True),fill=(255,226,218))
-            d.text((108,y+90),f"{a['deger']:.1f} {a['birim']} | {str(a['zaman'])[:16]}",font=font(22),fill="white")
-            d.text((108,y+145),f"Model desteği: {len(a['model_support'])}/3",font=font(21),fill=(255,191,171)); y+=225
-    else:wrap(d,"Bu taramada en az iki bağımsız tahmin modelinin desteklediği kritik eşik sinyali tespit edilmedi.",82,500,font(31),(232,248,245))
-    wrap(d,"Bu içerik MeteoScope-TR model analizidir; MGM tarafından yayımlanmış resmî uyarı değildir.",82,1510,font(22),(184,208,220))
-    footer(d,data["updated"]); imgs.append(save(im,folder/"slide-04.jpg"))
+            d.rounded_rectangle((72,y,1008,y+175),radius=22,fill=(73,37,42),outline=(218,106,94),width=2)
+            d.text((100,y+22),f"{a['il']} · {a['tip']}",font=font(21,True),fill=(255,226,218))
+            d.text((100,y+75),f"{a['deger']:.1f} {a['birim']} | {str(a['zaman'])[:16]}",font=font(19),fill="white")
+            d.text((100,y+120),f"Model desteği: {len(a['model_support'])}/3",font=font(18),fill=(255,191,171)); y+=190
+    else:wrap(d,"Bu taramada en az iki bağımsız tahmin modelinin desteklediği kritik eşik sinyali tespit edilmedi.",82,420,font(27),(232,248,245))
+    wrap(d,"Bu içerik MeteoScope-TR model analizidir; MGM tarafından yayımlanmış resmî uyarı değildir.",82,1120,font(18),(184,208,220),900)
+    feed_footer(d,data["updated"]); imgs.append(save(im,folder/"slide-04.jpg"))
     return imgs
 
 def critical_image(alerts,data):
@@ -331,6 +349,65 @@ def publish(path,key,state):
             STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Belirsiz Instagram sonucu - tekrar kilidi")
         raise
 
+def wait_container(container):
+    status={}
+    for attempt in range(12):
+        check=requests.get(f"{GRAPH}/{container}",params={"fields":"status_code","access_token":TOKEN},timeout=30)
+        status=check.json()
+        if check.status_code>=400 or status.get("status_code") in ("ERROR","EXPIRED"):
+            raise RuntimeError(f"Meta konteyner hatası: {status}")
+        if status.get("status_code")=="FINISHED":return
+        time.sleep(5)
+    raise RuntimeError(f"Meta konteyneri zamanında hazır olmadı: {status}")
+
+def publish_carousel(paths,key,state,caption):
+    if not IG_ID or not TOKEN:
+        LOG.warning("IG_USER_ID / IG_ACCESS_TOKEN secret eksik; carousel yayınlanmadı.")
+        return False
+    if key in state["published"] or key in state["unknown"]:
+        LOG.info("Tekrar paylaşım engellendi: %s",key);return False
+    urls=[]
+    for path in paths:
+        url=f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/{path.relative_to(ROOT).as_posix()}"
+        probe=None
+        for attempt in range(5):
+            probe=requests.get(url,timeout=25)
+            if probe.status_code==200 and probe.headers.get("Content-Type","").lower().startswith("image/"):break
+            if attempt<4:time.sleep(3)
+        if probe is None or probe.status_code!=200 or not probe.headers.get("Content-Type","").lower().startswith("image/"):
+            raise RuntimeError(f"Carousel görsel URL kontrolü başarısız: {path.name}")
+        urls.append(url)
+    state["published"][key]={"status":"preparing","at":datetime.now(TZ).isoformat()}
+    STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Instagram carousel hazırlığı")
+    containers=[]
+    try:
+        for url in urls:
+            r=requests.post(f"{GRAPH}/{IG_ID}/media",data={"image_url":url,"is_carousel_item":"true","access_token":TOKEN},timeout=45)
+            data=r.json()
+            if r.status_code>=400 or not data.get("id"):raise RuntimeError(f"Carousel alt görsel hatası: {data}")
+            containers.append(data["id"])
+        for container in containers:wait_container(container)
+        r=requests.post(f"{GRAPH}/{IG_ID}/media",data={"media_type":"CAROUSEL","children":",".join(containers),
+            "caption":caption,"access_token":TOKEN},timeout=45)
+        data=r.json()
+        if r.status_code>=400 or not data.get("id"):raise RuntimeError(f"Carousel ana konteyner hatası: {data}")
+        parent=data["id"];wait_container(parent)
+        r=requests.post(f"{GRAPH}/{IG_ID}/media_publish",data={"creation_id":parent,"access_token":TOKEN},timeout=60)
+        data=r.json()
+        if r.status_code>=400 or not data.get("id"):raise RuntimeError(f"Carousel yayın hatası: {data}")
+        state["published"][key]={"status":"published","media_id":data["id"],"at":datetime.now(TZ).isoformat()}
+        STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Instagram günlük gönderi yayın kaydı")
+        LOG.info("Günlük kaydırmalı gönderi yayımlandı: %s",data["id"]);return True
+    except requests.RequestException as e:
+        state["published"].pop(key,None)
+        state["unknown"][key]={"reason":str(e)[:200],"at":datetime.now(TZ).isoformat()}
+        STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Belirsiz carousel yayın sonucu - tekrar kilidi")
+        raise
+    except Exception:
+        state["published"].pop(key,None)
+        STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Carousel yayın hatası")
+        raise
+
 def main():
     now=datetime.now(TZ);daily_due=(now.hour==8 and now.minute<20) or os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch"
     LOG.info("Worker başladı: %s",now.isoformat())
@@ -338,17 +415,12 @@ def main():
     LOG.info("81/81 il hazır; olay=%d, çoklu model desteği=%d",len(alerts),len(verified))
     state=load_state()
     if daily_due:
-        imgs=daily_images(data,verified);commit([str(p.relative_to(ROOT)) for p in imgs],"MeteoScope günlük Instagram hikâyeleri")
-        daily_published={}
-        for i,p in enumerate(imgs,1):
-            daily_published[i]=publish(p,f"daily:{data['date']}:slide:{i}",state)
-        # Kritik olaylar günlük 4. sayfada yayımlandıysa aynı gün ikinci kez ayrı uyarı olarak paylaşma.
-        if daily_published.get(4):
-            for alert in verified[:4]:
-                eid=hashlib.sha256((alert["il"]+"|"+alert["tip"]+"|"+str(alert["zaman"])[:10]).encode()).hexdigest()[:20]
-                state["published"]["alert:"+eid]={"status":"included_in_daily_story","at":datetime.now(TZ).isoformat()}
-            STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
-            commit(["instagram_state.json"],"Günlük hikâyede paylaşılan kritik olayları tekilleştir")
+        imgs=daily_images(data,verified);commit([str(p.relative_to(ROOT)) for p in imgs],"MeteoScope günlük Instagram gönderi görselleri")
+        caption=(f"🇹🇷 TÜRKİYE HAVA DURUMU | {datetime.now(TZ).strftime('%d.%m.%Y')}\n\n"
+                 "81 il merkezinin üç günlük meteorolojik görünümü: sıcaklık, yağış, kar, rüzgâr ve erken uyarı analizi.\n\n"
+                 "Kaydırarak tüm sayfaları inceleyin. Veriler model tahminidir; resmî MGM uyarısı yerine geçmez.\n\n"
+                 "#MeteoScopeTR #HavaDurumu #Meteoroloji #Türkiye")
+        publish_carousel(imgs,f"daily:{data['date']}:carousel",state,caption)
     new=[]
     for a in verified:
         eid=hashlib.sha256((a["il"]+"|"+a["tip"]+"|"+str(a["zaman"])[:10]).encode()).hexdigest()[:20]
