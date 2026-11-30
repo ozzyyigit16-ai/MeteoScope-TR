@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Independent MeteoScope-TR Instagram Stories worker."""
-import hashlib, json, logging, os, subprocess, sys, time
+import hashlib, json, logging, math, os, subprocess, sys, time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
