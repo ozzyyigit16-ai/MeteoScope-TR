@@ -3,11 +3,11 @@
 Bu sistem Streamlit uygulamasından bağımsızdır. app.py ve mevcut requirements.txt değiştirilmez.
 
 ## İşleyiş
-- Türkiye saatiyle 08.00'de dört ayrı 9:16 JPEG Story üretir.
+- Türkiye saatiyle 08.00'de dört sayfalık 4:5 JPEG carousel gönderisi üretir; gönderi yayımlandıktan sonra ilk sayfanın görselini ayrıca Story olarak yükler.
 - 81 il merkezinin verisi tam ve tarih kontrolü başarılı değilse yayın yapmaz.
 - Kritik uyarılar için ECMWF IFS, GFS ve ICON modellerinden en az ikisinin aynı olayı desteklemesi gerekir.
 - 08.00 dışındaki taramalar 11.00, 14.00, 17.00 ve 20.00 saatlerinde kritik olayları kontrol eder.
-- Aynı günlük Story sayfası ve aynı il/olay/tarih uyarısı tekrar yayımlanmaz.
+- Aynı günlük carousel, günlük Story ve aynı il/olay/tarih uyarısı tekrar yayımlanmaz.
 - Ağ kopması nedeniyle Meta yayın sonucunun belirsiz olduğu durumlarda tekrar denenmez; mükerrer paylaşım engellenir.
 - Model sinyali resmî MGM uyarısı olarak gösterilmez.
 
@@ -32,9 +32,9 @@ Görseller instagram-media klasörüne kaydedilir ve GitHub'a commit edilir. Met
 
 - Sistem artık boş bir özel rota listesine bağlı değil; Türkiye genelindeki sekiz ana karayolu koridorunu otomatik tarar.
 - Her koridorun yol geometrisi OSRM / OpenStreetMap üzerinden gerçek karayolu ağı olarak alınır. Yol geometrisi doğrulanamazsa o koridor için risk yok sonucu üretilmez ve paylaşım yapılmaz.
-- Her koridor boyunca beş temsilî nokta seçilir; 3 günlük tahmin ECMWF IFS ve GFS modellerinden ayrı ayrı alınır.
+- Her koridor boyunca beş temsilî nokta seçilir; 3 günlük tahmin ECMWF IFS ve GFS modellerinden ayrı ayrı alınır. Ara yerleşim noktaları için ayrıca koordinat tanımları bulunur; risk konumu en yakın il merkeziyle etiketlenir.
 - Bir riskin yayımlanması için en az iki modelin aynı risk türünü aynı koridor kesiminde desteklemesi ve normal koşullarda en az iki kesimde sinyal görülmesi gerekir. Çok şiddetli sinyal iki modelce destekleniyorsa tek kesim de yeterli olabilir.
-- Aynı koridor ve tahmin tarihi için tekrar paylaşım engellenir. Rota uyarısı önce gönderi, ardından Story olarak yayımlanır.
+- Aynı koridor ve tahmin tarihi için tekrar paylaşım engellenir. Rota uyarısı önce feed gönderisi, ardından Story olarak yayımlanır. Günlük Story, carousel gönderisinin Instagram içindeki yerel yeniden paylaşımı değil, ilk sayfanın ayrı Story yüklemesidir.
 - Bu aşama ana karayolu omurgasıdır; bütün sokakları, bütün ilçe yollarını veya anlık trafik/yol kapanmalarını kapsamaz. Hava tahmini, yolun açık olduğu anlamına gelmez.
 - İkinci aşamada demiryolu, havayolu ve denizyolu; üçüncü aşamada kullanıcı tarafından belirlenen özel rotalar eklenecektir. `instagram_routes.json` bu sonraki özel rota aşaması için ayrılmıştır.
 
