@@ -485,15 +485,21 @@ MAIN_ROAD_CORRIDORS = [
 ROUTE_MODELS = {"ECMWF IFS":"ecmwf_ifs025","GFS":"ncep_gfs_seamless"}
 ROUTE_DAILY_FIELDS = ["temperature_2m_min","precipitation_sum","snowfall_sum","wind_gusts_10m_max"]
 
+# Ana koridorlardaki önemli ilçe/geçit ara noktaları (WGS84).
+ROAD_WAYPOINTS = {
+    "Pozantı": (37.4267, 34.8714),
+    "Seydişehir": (37.4193, 31.8453),
+    "Akseki": (37.0486, 31.7908),
+    "Acıpayam": (37.4230, 29.3494),
+}
+
 def _route_geometry(corridor):
     coords=[]
     for city in corridor["cities"]:
-        if city not in PROVINCES:
-            # Ara yerleşim adları yalnızca bilinen il koordinatlarıyla
-            # eşleştirilemediğinde atlanır; en az iki gerçek waypoint şarttır.
-            continue
-        lat,lon=PROVINCES[city]
-        coords.append((lat,lon))
+        point=PROVINCES.get(city) or ROAD_WAYPOINTS.get(city)
+        if point is None:
+            raise GateError(f"{corridor['name']}: ara nokta koordinatı eksik ({city}).")
+        coords.append(point)
     if len(coords)<2:
         raise GateError(f"{corridor['name']}: yeterli yol noktası yok.")
     path=";".join(f"{lon:.5f},{lat:.5f}" for lat,lon in coords)
@@ -674,10 +680,17 @@ def main():
     if daily_due:
         imgs=daily_images(data,verified);commit([str(p.relative_to(ROOT)) for p in imgs],"MeteoScope günlük Instagram gönderi görselleri")
         caption=(f"🇹🇷 TÜRKİYE HAVA DURUMU | {datetime.now(TZ).strftime('%d.%m.%Y')}\n\n"
-                 "81 il merkezinin üç günlük meteorolojik görünümü: sıcaklık, yağış, kar, rüzgâr ve erken uyarı analizi.\n\n"
+                 "81 il merkezinin günlük meteorolojik görünümü: sıcaklık, yağış, kar, rüzgâr ve erken uyarı analizi.\n\n"
                  "Kaydırarak tüm sayfaları inceleyin. Veriler model tahminidir; resmî MGM uyarısı yerine geçmez.\n\n"
                  "#MeteoScopeTR #HavaDurumu #Meteoroloji #Türkiye")
-        publish_carousel(imgs,f"daily:{data['date']}:carousel",state,caption)
+        carousel_key=f"daily:{data['date']}:carousel"
+        story_key=f"daily-story:{data['date']}"
+        publish_carousel(imgs,carousel_key,state,caption)
+        # Feed carousel başarılıysa, ilk sayfayı ayrıca Story olarak paylaş.
+        # Bu API işlemi aynı görseli Story'ye yeniden yükler; Instagram'ın yerel
+        # "gönderiyi hikâyeye ekle" paylaşım eylemi değildir.
+        if carousel_key in state["published"] and story_key not in state["published"] and story_key not in state["unknown"]:
+            publish(imgs[0],story_key,state)
     new=[]
     for a in verified:
         eid=hashlib.sha256((a["il"]+"|"+a["tip"]+"|"+str(a["zaman"])[:10]).encode()).hexdigest()[:20]
