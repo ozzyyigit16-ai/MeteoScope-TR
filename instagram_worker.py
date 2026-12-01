@@ -585,6 +585,16 @@ def _route_point_events(model_payloads,dates):
             results.setdefault((index,day),{})[model]=events
     return results
 
+def _nearest_province(point):
+    lat,lon=point
+    best_name=None;best_distance=float("inf")
+    for name,(plat,plon) in PROVINCES.items():
+        mean_lat=math.radians((lat+plat)/2)
+        distance=math.hypot(lat-plat,(lon-plon)*math.cos(mean_lat))
+        if distance<best_distance:
+            best_name=name;best_distance=distance
+    return best_name or "yakın çevre"
+
 def monitor_national_corridors(data,state):
     """Ana karayolu ağını tarar; özel rota listesi bu aşamada kullanılmaz."""
     LOG.info("Türkiye ana karayolu koridorları taraması başlıyor (%d koridor).",len(MAIN_ROAD_CORRIDORS))
@@ -641,8 +651,9 @@ def monitor_national_corridors(data,state):
                         common.append((event_name,max(values),unit,severe_flag))
                 if common:
                     descriptions="; ".join(f"{name}: {val:.1f} {unit}" for name,val,unit,_ in common)
+                    nearby=_nearest_province(point)
                     risk_points.append({
-                        "point":f"Ana koridor kesimi {len(risk_points)+1}",
+                        "point":f"{nearby} çevresi · yol kesimi {len(risk_points)+1}",
                         "description":descriptions,
                         "time":day,
                         "severe":any(x[3] for x in common),
