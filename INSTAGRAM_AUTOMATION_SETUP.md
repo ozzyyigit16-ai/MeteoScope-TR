@@ -3,10 +3,10 @@
 Bu sistem Streamlit uygulamasından bağımsızdır. app.py ve mevcut requirements.txt değiştirilmez.
 
 ## İşleyiş
-- Türkiye saatiyle 08.00'de dört sayfalık 4:5 JPEG carousel gönderisi üretir; gönderi yayımlandıktan sonra ilk sayfanın görselini ayrıca Story olarak yükler.
+- Türkiye saatiyle 07.00'de dört sayfalık 4:5 JPEG carousel gönderisi üretir; gönderi yayımlandıktan sonra ilk sayfanın görselini ayrıca Story olarak yükler.
 - 81 il merkezinin verisi tam ve tarih kontrolü başarılı değilse yayın yapmaz.
 - Kritik uyarılar için ECMWF IFS, GFS ve ICON modellerinden en az ikisinin aynı olayı desteklemesi gerekir.
-- 08.00 dışındaki taramalar 11.00, 14.00, 17.00 ve 20.00 saatlerinde kritik olayları kontrol eder.
+- 07.00 dışındaki taramalar 11.00, 14.00, 17.00 ve 20.00 saatlerinde kritik olayları kontrol eder.
 - Aynı günlük carousel, günlük Story ve aynı il/olay/tarih uyarısı tekrar yayımlanmaz.
 - Ağ kopması nedeniyle Meta yayın sonucunun belirsiz olduğu durumlarda tekrar denenmez; mükerrer paylaşım engellenir.
 - Model sinyali resmî MGM uyarısı olarak gösterilmez.
@@ -39,7 +39,7 @@ Görseller instagram-media klasörüne kaydedilir ve GitHub'a commit edilir. Met
 - İkinci aşamada demiryolu, havayolu ve denizyolu; üçüncü aşamada kullanıcı tarafından belirlenen özel rotalar eklenecektir. `instagram_routes.json` bu sonraki özel rota aşaması için ayrılmıştır.
 
 ## Zamanlama
-GitHub Actions UTC cron kullanır. 05.00 UTC Türkiye'de 08.00; diğer saatler de UTC+3 dönüşümüdür. GitHub zamanlanmış işlerde birkaç dakikalık gecikme olabilir.
+GitHub Actions UTC cron kullanır. 04.00 UTC Türkiye'de 07.00; diğer saatler de UTC+3 dönüşümüdür. GitHub zamanlanmış işlerde birkaç dakikalık gecikme olabilir.
 
 ## Durdurma
 GitHub deposu > Actions > MeteoScope Instagram Automation > Disable workflow.
