@@ -683,7 +683,7 @@ def monitor_national_corridors(data,state):
     LOG.info("Türkiye ana karayolu koridor taraması tamamlandı.")
 
 def main():
-    now=datetime.now(TZ);daily_due=(now.hour==8 and now.minute<20) or os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch"
+    now=datetime.now(TZ);daily_due=(now.hour==7 and now.minute<20) or os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch"
     LOG.info("Worker başladı: %s",now.isoformat())
     data=fetch_national();alerts=scan_alerts(data);verified=verify_alerts(alerts)
     LOG.info("81/81 il hazır; olay=%d, çoklu model desteği=%d",len(alerts),len(verified))
