@@ -13,6 +13,7 @@ MEDIA=ROOT/"instagram-media"
 STATE=ROOT/"instagram_state.json"
 IG_ID=os.getenv("IG_USER_ID","").strip()
 TOKEN=os.getenv("IG_ACCESS_TOKEN","").strip()
+GENERATION_ONLY=os.getenv("GENERATION_ONLY","true").strip().lower()=="true"
 VERSION=os.getenv("META_API_VERSION","v27.0")
 REPO=os.getenv("GITHUB_REPOSITORY","ozzyyigit16-ai/MeteoScope-TR")
 BRANCH=os.getenv("GITHUB_REF_NAME","main")
@@ -298,6 +299,12 @@ def commit(paths,message):
     subprocess.run(["git","push","origin",f"HEAD:{BRANCH}"],cwd=ROOT,check=True)
 
 def publish(path,key,state):
+    if GENERATION_ONLY:
+        note=("METEOSCOPE-TR | INSTAGRAM STORY HAZIR\n\n"
+              "Bu görsel otomatik hazırlanmıştır. Instagram hesabına yükleme ve paylaşım kullanıcı tarafından yapılacaktır.\n")
+        path.with_suffix(".story.txt").write_text(note,encoding="utf-8")
+        LOG.info("Story görseli hazırlandı; otomatik paylaşım kapalı: %s",path.name)
+        return False
     if not IG_ID or not TOKEN:
         LOG.warning("IG_USER_ID / IG_ACCESS_TOKEN secret eksik; gerçek paylaşım yapılmadı.")
         return False
@@ -361,6 +368,13 @@ def wait_container(container):
     raise RuntimeError(f"Meta konteyneri zamanında hazır olmadı: {status}")
 
 def publish_carousel(paths,key,state,caption):
+    if GENERATION_ONLY:
+        folder=paths[0].parent
+        lines=["METEOSCOPE-TR | INSTAGRAM GÖNDERİSİ HAZIR","",caption,"","Görseller:"]
+        lines.extend(f"- {p.name}" for p in paths)
+        (folder/"daily-caption.txt").write_text("\n".join(lines)+"\n",encoding="utf-8")
+        LOG.info("Günlük carousel ve açıklaması hazırlandı; otomatik paylaşım kapalı.")
+        return False
     if not IG_ID or not TOKEN:
         LOG.warning("IG_USER_ID / IG_ACCESS_TOKEN secret eksik; carousel yayınlanmadı.")
         return False
@@ -409,6 +423,12 @@ def publish_carousel(paths,key,state,caption):
         raise
 
 def publish_feed_image(path,key,state,caption):
+    if GENERATION_ONLY:
+        path.with_suffix(".caption.txt").write_text(
+            "METEOSCOPE-TR | INSTAGRAM GÖNDERİSİ HAZIR\n\n"+caption+"\n\nOtomatik paylaşım kapalıdır; Instagram yüklemesi kullanıcı tarafından yapılır.\n",
+            encoding="utf-8")
+        LOG.info("Rota gönderisi görseli ve açıklaması hazırlandı: %s",path.name)
+        return False
     if not IG_ID or not TOKEN:
         LOG.warning("Instagram kimlik bilgileri eksik; gönderi yayımlanmadı.")
         return False
@@ -443,6 +463,13 @@ def publish_feed_image(path,key,state,caption):
         commit(["instagram_state.json"],"Güzergâh gönderisi hatası");raise
 
 def publish_route_post_and_story(path,event_key,state,caption):
+    if GENERATION_ONLY:
+        path.with_suffix(".caption.txt").write_text(
+            "METEOSCOPE-TR | ROTA GÖNDERİSİ + STORY HAZIR\n\n"+caption+
+            "\n\nAynı görseli gönderi ve Story olarak kullanabilirsiniz. Otomatik paylaşım kapalıdır.\n",
+            encoding="utf-8")
+        LOG.info("Rota gönderisi ve Story içeriği hazırlandı: %s",path.name)
+        return False
     # First publish the route warning as a feed post. Only after success, publish its Story version.
     post_key="route-post:"+event_key
     story_key="route-story:"+event_key
@@ -684,6 +711,8 @@ def monitor_national_corridors(data,state):
 
 def main():
     now=datetime.now(TZ);daily_due=(now.hour==7 and now.minute<20) or os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch"
+    if not GENERATION_ONLY:
+        raise RuntimeError("Bu depo sürümünde otomatik Instagram yayını güvenlik gereği kapalıdır. GENERATION_ONLY=true olmalıdır.")
     LOG.info("Worker başladı: %s",now.isoformat())
     data=fetch_national();alerts=scan_alerts(data);verified=verify_alerts(alerts)
     LOG.info("81/81 il hazır; olay=%d, çoklu model desteği=%d",len(alerts),len(verified))
