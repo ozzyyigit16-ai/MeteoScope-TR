@@ -728,10 +728,15 @@ def main():
         carousel_key=f"daily:{data['date']}:carousel"
         story_key=f"daily-story:{data['date']}"
         publish_carousel(imgs,carousel_key,state,caption)
-        # Feed carousel başarılıysa, ilk sayfayı ayrıca Story olarak paylaş.
-        # Bu API işlemi aynı görseli Story'ye yeniden yükler; Instagram'ın yerel
-        # "gönderiyi hikâyeye ekle" paylaşım eylemi değildir.
-        if carousel_key in state["published"] and story_key not in state["published"] and story_key not in state["unknown"]:
+        if GENERATION_ONLY:
+            (imgs[0].with_suffix(".story.txt")).write_text(
+                "METEOSCOPE-TR | GÜNLÜK ÖZET STORY\n\n"
+                "Günlük dört sayfalık gönderinin ilk sayfası Story olarak da kullanılabilir.\n"
+                "Otomatik paylaşım kapalıdır; Instagram yüklemesi kullanıcı tarafından yapılır.\n",
+                encoding="utf-8")
+            state["published"][carousel_key]={"status":"prepared","at":datetime.now(TZ).isoformat()}
+            state["published"][story_key]={"status":"prepared","at":datetime.now(TZ).isoformat()}
+        elif carousel_key in state["published"] and story_key not in state["published"] and story_key not in state["unknown"]:
             publish(imgs[0],story_key,state)
     new=[]
     for a in verified:
@@ -741,8 +746,9 @@ def main():
     if new:
         path=critical_image([x[1] for x in new[:4]],data);commit([str(path.relative_to(ROOT))],"MeteoScope kritik uyarı görseli")
         key="critical:"+hashlib.sha256("|".join(x[0] for x in new[:4]).encode()).hexdigest()[:20]
-        if publish(path,key,state):
-            for event,_ in new[:4]:state["published"][event]={"status":"included_in_story","at":datetime.now(TZ).isoformat()}
+        if GENERATION_ONLY or publish(path,key,state):
+            for event,_ in new[:4]:state["published"][event]={"status":"prepared","at":datetime.now(TZ).isoformat()}
+            state["published"][key]={"status":"prepared","at":datetime.now(TZ).isoformat()}
             STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8");commit(["instagram_state.json"],"Kritik olay tekilleştirme")
     else:LOG.info("Yeni doğrulanmış kritik olay yok.")
     monitor_national_corridors(data,state)
