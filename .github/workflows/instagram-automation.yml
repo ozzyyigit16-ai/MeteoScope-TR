@@ -1,9 +1,8 @@
 name: MeteoScope Instagram Automation
 
+# Otomatik zamanlama geçici olarak durduruldu; Streamlit ana uygulamasının
+# GitHub pushlarıyla sürekli yeniden dağıtılmasını önlemek için yalnızca elle çalıştırılır.
 on:
-  schedule:
-    # Türkiye saatiyle 07.00, 11.00, 14.00, 17.00 ve 20.00
-    - cron: "0 4,8,11,14,17 * * *"
   workflow_dispatch:
 
 concurrency:
