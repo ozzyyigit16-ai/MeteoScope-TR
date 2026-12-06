@@ -290,6 +290,8 @@ def load_state():
     except Exception as e:raise RuntimeError(f"Yayın kayıt dosyası okunamadı; paylaşım durduruldu: {e}")
 
 def commit(paths,message):
+    # İçerik üretim modunda ana dala commit/push yapılmaz; Streamlit dağıtımı tetiklenmez.
+    if GENERATION_ONLY:return
     if os.getenv("GITHUB_ACTIONS")!="true":return
     subprocess.run(["git","config","user.name","github-actions[bot]"],check=True)
     subprocess.run(["git","config","user.email","41898282+github-actions[bot]@users.noreply.github.com"],check=True)
